@@ -201,6 +201,20 @@ main{max-width:1240px;margin:0 auto;padding:20px max(5vw,16px) 60px}
   </details>
   <div class="mg">सीखना-सिखाना</div><div class="chips" id="gchipsA" style="margin-bottom:8px"></div>
   <div class="mg">परीक्षा तैयारी</div><div class="chips" id="gchipsB"></div>
+  <style>
+  .microw{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 8px}
+  .mic{display:inline-flex;align-items:center;gap:8px;background:var(--saf);color:#1d1a2e;border:0;border-radius:999px;padding:10px 18px;min-height:48px;font-weight:700}
+  .mic svg{width:20px;height:20px}
+  .mic.on{background:var(--red);color:#fff}
+  .mic.on .dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:#fff;animation:pl 1s ease-in-out infinite}
+  .mic .dot{display:none}
+  @keyframes pl{50%{opacity:.25}}
+  </style>
+  <div class="microw" id="microw" hidden>
+    <button class="mic" id="mic" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span class="dot"></span><span id="micT">बोलकर पूछें</span></button>
+    <select class="sel" id="mlang" aria-label="बोलने की भाषा"><option value="hi-IN">हिन्दी</option><option value="en-IN">English</option></select>
+  </div>
+  <p class="note" id="mnote" hidden></p>
   <textarea class="ta" id="gin" placeholder=""></textarea>
   <div class="acts"><button class="btn" id="go">बनाएँ / पूछें</button><button class="btn ghost" id="gstop" hidden>रोकें</button><button class="btn ghost" id="gcopy" hidden>कॉपी करें</button></div>
   <p class="warn" id="gwarn" hidden></p>
@@ -729,6 +743,32 @@ $('#go').onclick=async()=>{
 function renderHist(){const h=store.get('sv_hist',[]);$('#ghist').innerHTML=h.length?'<h3 style="margin:18px 0 8px;font-size:18px">पिछले उत्तर (इसी फ़ोन में)</h3>'+h.map(x=>`<details class="card"><summary><b>${esc(x.m)}</b> · ${esc(x.q)} <span class="note">${esc(x.d)}</span></summary><div class="out" style="margin-top:8px"></div></details>`).join(''):'';
   $('#ghist').querySelectorAll('.out').forEach((o,i)=>o.textContent=h[i].a)}
 $('#gstop').onclick=()=>ctl&&ctl.abort();
+/* ---- बोलकर पूछें ---- */
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+let rec=null,dict=null,listening=false,base='',said='';
+$('#mlang').value=store.get('sv_mlang','hi-IN');$('#mlang').onchange=()=>store.set('sv_mlang',$('#mlang').value);
+function micUI(on){listening=on;$('#mic').classList.toggle('on',on);$('#micT').textContent=on?'सुन रहे हैं… रोकने के लिए दबाएँ':'बोलकर पूछें';
+  if(!on&&said.trim()){$('#mnote').hidden=false;$('#mnote').textContent='लिखा हुआ जाँच लें, फिर "बनाएँ / पूछें" दबाएँ।';store.set('sv_draft',$('#gin').value)}}
+function mnote(t){$('#mnote').hidden=!t;$('#mnote').textContent=t||''}
+if(SR)$('#microw').hidden=false;
+(async()=>{if(SR)return;try{dict=await claude.use('dictation')}catch(e){dict=null}
+  if(!dict){$('#microw').hidden=true;return}
+  $('#microw').hidden=false;$('#mlang').hidden=true;
+  dict.onPartial(({text})=>{$('#gin').value=base+said+text});
+  dict.onFinal(({text})=>{said+=text+' ';$('#gin').value=base+said});
+  dict.onState(({state})=>micUI(state==='listening'))})();
+$('#mic').onclick=()=>{
+  if(listening){if(rec)rec.stop();if(dict)dict.stop().catch(()=>{});return}
+  base=$('#gin').value.trim()?$('#gin').value.trimEnd()+' ':'';said='';mnote('');
+  if(SR){
+    rec=new SR();rec.lang=$('#mlang').value;rec.interimResults=true;rec.continuous=true;
+    rec.onresult=e=>{let f='',t='';for(let i=0;i<e.results.length;i++){const r=e.results[i];if(r.isFinal)f+=r[0].transcript+' ';else t+=r[0].transcript}said=f;$('#gin').value=base+f+t};
+    rec.onerror=e=>{mnote(e.error==='not-allowed'||e.error==='service-not-allowed'?'माइक की अनुमति नहीं मिली। Chrome में पता-पट्टी के 🔒 चिह्न → अनुमतियाँ → माइक्रोफ़ोन → Allow करें।':e.error==='no-speech'?'कुछ सुनाई नहीं दिया — फिर से बोलें।':e.error==='network'?'बोलकर लिखने के लिए इंटरनेट चाहिए।':'')};
+    rec.onend=()=>micUI(false);
+    try{rec.start();micUI(true)}catch(e){mnote('माइक शुरू नहीं हुआ, फिर से दबाएँ।')}
+    return}
+  if(dict){dict.start().catch(err=>{micUI(false);mnote(err&&err.code==='not_granted'?'माइक की अनुमति नहीं मिली — टाइप करके पूछें।':'माइक शुरू नहीं हुआ, फिर से दबाएँ।')})}
+};
 $('#gcopy').onclick=async()=>{try{await navigator.clipboard.writeText($('#gout').textContent);$('#gcopy').textContent='कॉपी हो गया ✓'}catch(e){$('#gcopy').textContent='कॉपी नहीं हुआ'}setTimeout(()=>$('#gcopy').textContent='कॉपी करें',1800)};
 
 /* ---------- कक्षा बदलना व टैब ---------- */
