@@ -105,6 +105,11 @@ main{max-width:1240px;margin:0 auto;padding:20px max(5vw,16px) 60px}
 .hid{border:1.5px dashed var(--line);border-radius:12px;padding:12px 14px;color:var(--mut);font-size:15px}
 @media(min-width:900px){.cols{display:grid;grid-template-columns:1fr 1fr;gap:0 16px}}
 </style>
+<style>
+.bk{position:fixed;left:max(14px,env(safe-area-inset-left));bottom:max(16px,env(safe-area-inset-bottom));z-index:20;background:var(--saf);color:#1d1a2e;border:0;border-radius:999px;padding:12px 18px;min-height:48px;font-weight:700;box-shadow:0 4px 14px rgba(0,0,0,.25)}
+.bk[hidden]{display:none}
+</style>
+<button class="bk" id="back" hidden aria-label="पिछले पेज पर जाएँ">← वापस</button>
 <main>
 <section class="view" id="vyakaran">
   <div class="chips" id="vchips"></div>
@@ -368,7 +373,7 @@ function renderV(){
   if(t.tool=='num'){const f=()=>{const v=+$('#nIn').value;$('#nOut').textContent=NUM[v]||'1 से 100 के बीच लिखें'};$('#nIn').oninput=f;f()}
   if(t.tool=='time'){const f=()=>{const hh=+$('#tH').value,mm=+$('#tM').value,s=timeSa(hh,mm);$('#tOut').textContent=s;$('#tEx').textContent=`वाक्य: अहं ${s.replace(/म्$/,'े')} विद्यालयं गच्छामि।`};$('#tH').onchange=f;$('#tM').onchange=f;f()}
 }
-$('#vchips').addEventListener('click',e=>{const b=e.target.closest('[data-t]');if(!b)return;vCur=b.dataset.t;store.set('sv_topic',vCur);renderV()});
+$('#vchips').addEventListener('click',e=>{const b=e.target.closest('[data-t]');if(!b)return;vCur=b.dataset.t;store.set('sv_topic',vCur);renderV();commit()});
 document.addEventListener('click',e=>{const q=e.target.closest('[data-quiz]');if(q){fillQT();$('#qtopic').value=[...$('#qtopic').options].some(o=>o.value==q.dataset.quiz)?q.dataset.quiz:'all';go('abhyas');startQuiz();return}
   const a=e.target.closest('[data-ask]');if(a){setMode(a.dataset.mode||'plan');$('#gin').value=a.dataset.ask;go('guru')}});
 
@@ -458,7 +463,7 @@ function renderR(){
   }
   $('#rinfo').textContent=info;$('#rwrap').innerHTML=h;
 }
-$('#sbS').onclick=()=>{rMode='S';fillSel()};$('#sbD').onclick=()=>{rMode='D';fillSel()};
+$('#sbS').onclick=()=>{if(rMode!='S'){rMode='S';fillSel();commit()}};$('#sbD').onclick=()=>{if(rMode!='D'){rMode='D';fillSel();commit()}};
 $('#rsel').onchange=fillLak;$('#lsel').onchange=renderR;
 $('#hideT').onchange=e=>{$('#roop').classList.toggle('hide',e.target.checked);renderR()};
 $('#rwrap').addEventListener('click',e=>{const c=e.target.closest('td.cell');if(c)c.classList.add('shown')});
@@ -661,7 +666,7 @@ function renderT(){
   if(t.id=='kavi'){const f=()=>{const s=$('#ks').value.trim();$('#kl').innerHTML=KAVI.filter(k=>!s||(k[0]+k[1]).includes(s)).map(k=>`<li><b>${k[0]}</b> — ${k[1]}</li>`).join('')||'<li>कुछ नहीं मिला</li>'};$('#ks').oninput=f;f()}
   $('#tq').onclick=()=>{setCls('T');$('#qtopic').value='tgt';go('abhyas');startQuiz()};
 }
-$('#tchips').addEventListener('click',e=>{const b=e.target.closest('[data-t]');if(b){tCur=b.dataset.t;renderT()}});
+$('#tchips').addEventListener('click',e=>{const b=e.target.closest('[data-t]');if(b&&tCur!=b.dataset.t){tCur=b.dataset.t;renderT();commit()}});
 
 /* ---------- AI गुरु ---------- */
 const GM={
@@ -732,10 +737,17 @@ function setCls(c){CLS=c;store.set('sv_cls',c);document.querySelectorAll('.cls b
   renderV();fillSel();fillQT();quizIntro();renderSy()}
 document.querySelector('.cls').addEventListener('click',e=>{const b=e.target.closest('[data-c]');if(b)setCls(b.dataset.c)});
 const VIEWS=['vyakaran','roop','abhyas','syllabus','tgt','guru'];
-function go(v){if(!VIEWS.includes(v))v='vyakaran';document.querySelectorAll('.view').forEach(s=>s.classList.toggle('on',s.id==v));document.querySelectorAll('.tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.v==v));if(location.hash!=='#'+v)history.replaceState(null,'','#'+v);window.scrollTo(0,0)}
+let curView='',depth=0;
+const snap=()=>({v:curView,t:vCur,r:rMode,tt:tCur,d:depth,y:window.scrollY});
+function show(v){if(!VIEWS.includes(v))v='vyakaran';curView=v;document.querySelectorAll('.view').forEach(s=>s.classList.toggle('on',s.id==v));document.querySelectorAll('.tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.v==v));const t=document.querySelector('.tabs [aria-selected=true]');if(t&&t.scrollIntoView)t.scrollIntoView({block:'nearest',inline:'nearest'})}
+function commit(){try{history.replaceState({...history.state,y:window.scrollY},'');depth++;history.pushState(snap(),'','#'+curView)}catch(e){depth++}$('#back').hidden=depth<1}
+function go(v){if(v===curView){window.scrollTo(0,0);return}try{history.replaceState({...snap()},'')}catch(e){}show(v);window.scrollTo(0,0);depth++;try{history.pushState(snap(),'','#'+curView)}catch(e){}$('#back').hidden=depth<1}
+addEventListener('popstate',e=>{const st=e.state;if(!st){show(location.hash.slice(1));return}
+  depth=st.d||0;if(st.t&&st.t!==vCur){vCur=st.t;renderV()}if(st.r&&st.r!==rMode){rMode=st.r;fillSel()}if(st.tt&&st.tt!==tCur){tCur=st.tt;renderT()}
+  show(st.v);$('#back').hidden=depth<1;requestAnimationFrame(()=>window.scrollTo(0,st.y||0))});
+$('#back').onclick=()=>{if(depth>0)history.back()};
 document.querySelector('.tabs').addEventListener('click',e=>{const b=e.target.closest('[data-v]');if(b)go(b.dataset.v)});
-addEventListener('hashchange',()=>go(location.hash.slice(1)));
-renderT();renderHist();setCls(CLS);go(location.hash.slice(1)||'vyakaran');
+renderT();renderHist();setCls(CLS);show(location.hash.slice(1)||'vyakaran');try{history.replaceState(snap(),'','#'+curView)}catch(e){}
 if('serviceWorker' in navigator&&location.protocol==='https:'&&!/claude/.test(location.hostname))navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
 </script>
